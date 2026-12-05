@@ -1,0 +1,213 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b6e69"><link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><style>:root{color-scheme:light;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style></head><body><title>Country Ledger</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: header with country name, one screen at a time, fixed bottom tab bar */
+:root{--bg:#eef2f3;--card:#fff;--soft:#e2ebed;--fg:#14262e;--mute:#586b73;--line:#c9d5d9;--accent:#0b6e69;--on:#fff;--bad:#a8322a;--f:system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f191d;--card:#17252b;--soft:#1f323a;--fg:#e4eef0;--mute:#94a9b0;--line:#2c4048;--accent:#4cc4ba;--on:#06201e;--bad:#f08a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f191d;--card:#17252b;--soft:#1f323a;--fg:#e4eef0;--mute:#94a9b0;--line:#2c4048;--accent:#4cc4ba;--on:#06201e;--bad:#f08a80;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 var(--f)}
+main{max-width:42rem;margin:0 auto;padding-block:20px 96px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:14px}
+h1{margin:0;font-size:1.5rem;overflow-wrap:anywhere}h2{margin:0;font-size:1.05rem}h3{margin:0;font-size:1.1rem;overflow-wrap:anywhere}
+small,.mute{color:var(--mute)}
+label{display:grid;gap:4px;font-size:.8rem;color:var(--mute)}
+input,textarea,button{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px 10px;width:100%}
+textarea{min-height:7rem;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}
+button{width:auto;cursor:pointer}
+button.go{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+button.del{color:var(--bad)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:12px}
+.total{border-top:4px solid var(--accent)}
+.stack{display:grid;gap:14px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:10px}
+.big{font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.head{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.ranks{font-size:.85rem;color:var(--mute);font-variant-numeric:tabular-nums}
+.ranks b{color:var(--fg)}
+.sub{background:var(--soft);border-radius:8px;padding:12px;display:grid;gap:10px}
+.msg{margin:0;font-size:.9rem;min-height:1.2em}.msg.err{color:var(--bad)}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.seg button{text-align:center;padding:9px 6px}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+.rk{display:grid;grid-template-columns:2.4rem 1fr auto;gap:2px 10px;align-items:center}
+.rk .n{font-size:1.2rem;font-weight:700;color:var(--accent);font-variant-numeric:tabular-nums}
+.rk .v{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+.bar{grid-column:2/4;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--accent)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:8px max(8px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px))}
+nav button{border:0;background:transparent;padding:10px 2px;font-size:.85rem;color:var(--mute)}
+nav button[aria-current="page"]{color:var(--accent);font-weight:700;background:var(--soft)}
+#status{font-size:.8rem}
+</style>
+<main>
+ <header><h1 id="title"></h1><small id="status" role="status">Loading…</small></header>
+ <div id="view"></div>
+</main>
+<datalist id="regs"></datalist>
+<nav aria-label="Screens">
+ <button data-v="overview">Overview</button>
+ <button data-v="add">Add state</button>
+ <button data-v="ranks">Ranks</button>
+ <button data-v="settings">Settings</button>
+</nav>
+<script>
+const PWA=true;
+const $=id=>document.getElementById(id);
+const el=(t,p,...k)=>{const e=Object.assign(document.createElement(t),p||{});e.append(...k);return e};
+function parse(s){const m=String(s).replace(/[,\s]/g,'').toLowerCase().match(/^(\d+(?:\.\d+)?|\.\d+)([kmbt])?$/);return m?Number(m[1])*({k:1e3,m:1e6,b:1e9,t:1e12}[m[2]]||1):null}
+function short(n){for(const[v,w]of[[1e12,'trillion'],[1e9,'billion'],[1e6,'million']])if(n>=v)return +(n/v).toFixed(2)+' '+w;return n.toLocaleString('en-US',{maximumFractionDigits:2})}
+const full=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
+let data={country:'',cur:'$',states:[]},ref=null,loaded=false,timer,writing=false,dirty=false;
+let view='overview';
+const ui={open:new Set(),edit:null,rename:null,level:'states',metric:'g',note:'',addRegion:''};
+const NAMES={g:'GDP',c:'GDP per capita',p:'Population'};
+const pre=()=>data.cur?data.cur+' ':'';
+const money=n=>pre()+short(n);
+const val=(o,k)=>k==='c'?(o.p>0?o.g/o.p:0):o[k];
+const fmt=(o,k)=>k==='g'?money(o.g):k==='p'?short(o.p):(o.p>0?pre()+full(o.g/o.p):'—');
+function regionList(){const m=new Map();for(const s of data.states){let r=m.get(s.r);if(!r){r={name:s.r,g:0,p:0,states:[]};m.set(s.r,r)}r.g+=s.g;r.p+=s.p;r.states.push(s)}return[...m.values()]}
+function rank(list,k){const sorted=[...list].sort((a,b)=>val(b,k)-val(a,k));const map=new Map();sorted.forEach((o,i)=>{const pv=sorted[i-1];map.set(o,pv&&val(pv,k)===val(o,k)?map.get(pv):i+1)});return{sorted,map}}
+function ranksOf(list){return{g:rank(list,'g'),c:rank(list,'c'),p:rank(list,'p')}}
+function rankLine(rk,o,total,label){const f=k=>'#'+rk[k].map.get(o);return el('div',{className:'ranks'},label+' (of '+total+'): GDP ',el('b',{textContent:f('g')}),' · per capita ',el('b',{textContent:f('c')}),' · population ',el('b',{textContent:f('p')}))}
+function metrics(o){const r=el('div',{className:'row'});for(const k of['g','c','p'])r.append(el('div',{},el('small',{textContent:NAMES[k]}),el('div',{className:'big',textContent:fmt(o,k)})));return r}
+function canon(name){const t=name.trim().replace(/\s+/g,' ');const hit=data.states.find(s=>s.r.toLowerCase()===t.toLowerCase());return hit?hit.r:t}
+function field(id,label,value,extra){const{list,...rest}=extra||{};const i=el('input',Object.assign({id,value},rest));if(list)i.setAttribute('list',list);return el('label',{},label,i)}
+
+function overview(){
+ const root=el('div',{className:'stack'});
+ let G=0,P=0;for(const s of data.states){G+=s.g;P+=s.p}
+ const rs=regionList();
+ const whole={g:G,p:P};
+ root.append(el('section',{className:'box total'},el('div',{className:'head'},el('h2',{textContent:'Whole country'}),el('small',{textContent:rs.length+(rs.length===1?' region · ':' regions · ')+data.states.length+(data.states.length===1?' state':' states')})),metrics(whole)));
+ if(!data.states.length){
+  const b=el('button',{className:'go',textContent:'Add your first state'});b.onclick=()=>go('add');
+  root.append(el('div',{className:'box'},el('small',{textContent:'No states yet. Add a state with its region, GDP and population.'}),el('div',{},b)));return root}
+ const rr=ranksOf(rs),sr=ranksOf(data.states);
+ for(const r of rs){
+  const isOpen=ui.open.has(r.name);
+  const box=el('section',{className:'box'});
+  const tgl=el('button',{textContent:isOpen?'Hide states':'Show '+r.states.length+(r.states.length===1?' state':' states')});
+  tgl.onclick=()=>{isOpen?ui.open.delete(r.name):ui.open.add(r.name);render()};
+  const ren=el('button',{textContent:'Rename'});ren.onclick=()=>{ui.rename=ui.rename===r.name?null:r.name;ui.note='';ui.open.add(r.name);render()};
+  box.append(el('div',{className:'head'},el('h3',{textContent:r.name+' (region)'}),el('div',{className:'btns'},ren,tgl)),metrics(r),rankLine(rr,r,rs.length,'Region rank'));
+  if(ui.rename===r.name){
+   const inp=el('input',{id:'rn',value:r.name});const msg=el('p',{className:'msg err'});
+   const ok=el('button',{className:'go',textContent:'Save name'});
+   ok.onclick=()=>{const nn=inp.value.trim().replace(/\s+/g,' ');if(!nn){msg.textContent='Enter a region name.';return}
+    const other=rs.find(x=>x!==r&&x.name.toLowerCase()===nn.toLowerCase());
+    if(other){msg.textContent='A region called "'+other.name+'" already exists.';return}
+    for(const s of r.states)s.r=nn;ui.open.delete(r.name);ui.open.add(nn);ui.rename=null;save();render()};
+   const no=el('button',{textContent:'Cancel'});no.onclick=()=>{ui.rename=null;render()};
+   box.append(el('div',{className:'sub'},el('label',{},'Region name',inp),el('div',{className:'btns'},ok,no),msg));
+  }
+  if(isOpen){
+   for(const s of r.states){
+    if(ui.edit===s){box.append(editor(s));continue}
+    const e=el('button',{textContent:'Edit'});e.onclick=()=>{ui.edit=s;ui.note='';render()};
+    box.append(el('div',{className:'sub'},el('div',{className:'head'},el('h3',{textContent:s.n}),e),metrics(s),rankLine(sr,s,data.states.length,'State rank')));
+   }
+  }
+  root.append(box);
+ }
+ return root;
+}
+function editor(s){
+ const n=field('en','State name',s.n),r=field('er','Region',s.r,{list:'regs'}),g=field('eg','GDP',full(s.g)),p=field('ep','Population',full(s.p));
+ const msg=el('p',{className:'msg err'});
+ const ok=el('button',{className:'go',textContent:'Save'});
+ ok.onclick=()=>{const nm=n.querySelector('input').value.trim(),rg=canonFor(s,r.querySelector('input').value),gv=parse(g.querySelector('input').value),pv=parse(p.querySelector('input').value);
+  if(!nm||!rg||gv===null||pv===null||pv<=0){msg.textContent='Enter a name, a region, a GDP number and a population above zero.';return}
+  s.n=nm;s.r=rg;s.g=gv;s.p=pv;ui.edit=null;ui.open.add(rg);save();render()};
+ const no=el('button',{textContent:'Cancel'});no.onclick=()=>{ui.edit=null;render()};
+ const del=el('button',{className:'del',textContent:'Delete'});
+ del.onclick=()=>{if(del.dataset.sure){data.states.splice(data.states.indexOf(s),1);ui.edit=null;save();render()}else{del.dataset.sure=1;del.textContent='Tap again to delete'}};
+ return el('div',{className:'sub'},n,r,el('div',{className:'row'},g,p),el('div',{className:'btns'},ok,no,del),msg);
+}
+function canonFor(s,name){const t=name.trim().replace(/\s+/g,' ');const hit=data.states.find(x=>x!==s&&x.r.toLowerCase()===t.toLowerCase());return hit?hit.r:t}
+
+function addView(){
+ const f=el('form',{className:'box',id:'add'});f.noValidate=true;
+ const msg=el('p',{className:'msg'+(ui.note.startsWith('Added')?'':' err'),textContent:ui.note,role:'status'});
+ const prev=el('div',{className:'big',textContent:'—'});
+ const n=field('n','State name',''),r=field('r','Region (type a new one or pick an existing one)',ui.addRegion,{list:'regs'}),g=field('g','GDP',''),p=field('p','Population','');
+ g.querySelector('input').placeholder='e.g. 5b or 5000000000';p.querySelector('input').placeholder='e.g. 2.5m';
+ const upd=()=>{const gv=parse(g.querySelector('input').value),pv=parse(p.querySelector('input').value);prev.textContent=gv!==null&&pv>0?pre()+full(gv/pv):'—'};
+ g.addEventListener('input',upd);p.addEventListener('input',upd);
+ const b=el('button',{className:'go',textContent:'Add state',type:'submit'});
+ f.append(el('h2',{textContent:'Add a state'}),n,r,el('div',{className:'row'},g,p),el('div',{},el('small',{textContent:'GDP per capita (calculated)'}),prev),b,el('small',{textContent:'Shortcuts: k = thousand, m = million, b = billion, t = trillion.'}),msg);
+ f.addEventListener('submit',e=>{e.preventDefault();
+  const nm=n.querySelector('input').value.trim(),rg=canon(r.querySelector('input').value),gv=parse(g.querySelector('input').value),pv=parse(p.querySelector('input').value);
+  if(!nm||!rg||gv===null||pv===null||pv<=0){ui.note='Enter a state name, a region, a GDP number and a population above zero.';msg.className='msg err';msg.textContent=ui.note;return}
+  data.states.push({n:nm,r:rg,g:gv,p:pv});ui.addRegion=rg;ui.note='Added '+nm+' to '+rg+'. You can add another.';ui.open.add(rg);save();render()});
+ return f;
+}
+
+function ranksView(){
+ const root=el('div',{className:'stack'});
+ const seg=(items,cur,set)=>{const d=el('div',{className:'seg'});for(const[k,t]of items){const b=el('button',{textContent:t,type:'button'});b.setAttribute('aria-pressed',String(cur===k));b.onclick=()=>{set(k);render()};d.append(b)}return d};
+ root.append(seg([['states','States'],['regions','Regions']],ui.level,k=>ui.level=k),seg([['g','GDP'],['c','Per capita'],['p','Population']],ui.metric,k=>ui.metric=k));
+ const list=ui.level==='states'?data.states:regionList();
+ const box=el('section',{className:'box'});
+ box.append(el('h2',{textContent:(ui.level==='states'?'States':'Regions')+' by '+NAMES[ui.metric]}));
+ if(!list.length){box.append(el('small',{textContent:'Nothing to rank yet. Add a state first.'}));root.append(box);return root}
+ const{sorted,map}=rank(list,ui.metric);const max=Math.max(...sorted.map(o=>val(o,ui.metric)))||1;
+ for(const o of sorted){
+  const sub=ui.level==='states'?o.r:o.states.length+(o.states.length===1?' state':' states');
+  box.append(el('div',{className:'rk'},el('div',{className:'n',textContent:'#'+map.get(o)}),el('div',{},el('strong',{textContent:ui.level==='states'?o.n:o.name}),el('br'),el('small',{textContent:sub})),el('div',{className:'v',textContent:fmt(o,ui.metric)}),el('div',{className:'bar'},el('i',{style:'width:'+Math.max(2,val(o,ui.metric)/max*100)+'%'}))));
+ }
+ root.append(box);return root;
+}
+
+function settingsView(){
+ const root=el('div',{className:'stack'});
+ const c=field('country','Country name',data.country),u=field('cur','Currency symbol',data.cur,{maxLength:6});
+ c.querySelector('input').addEventListener('change',e=>{data.country=e.target.value.trim();head();save()});
+ u.querySelector('input').addEventListener('change',e=>{data.cur=e.target.value.trim();save()});
+ root.append(el('section',{className:'box'},el('h2',{textContent:'Country'}),c,u));
+ const out=el('textarea',{id:'out',readOnly:true,value:JSON.stringify(data)});
+ const cp=el('button',{textContent:'Copy backup'});const m1=el('p',{className:'msg'});
+ cp.onclick=async()=>{try{await navigator.clipboard.writeText(out.value);m1.textContent='Copied. Paste it into a note to keep it.'}catch(e){out.select();m1.textContent='Select the text and copy it.'}};
+ const inp=el('textarea',{id:'in',placeholder:'Paste a backup here'});const m2=el('p',{className:'msg'});
+ const rs=el('button',{className:'del',textContent:'Replace my data with this backup'});
+ rs.onclick=()=>{try{const d=JSON.parse(inp.value);if(!Array.isArray(d.states))throw 0;
+   const st=d.states.map(s=>({n:String(s.n),r:String(s.r||'Unassigned'),g:Number(s.g),p:Number(s.p)}));
+   if(st.some(s=>!isFinite(s.g)||!isFinite(s.p)))throw 0;
+   if(!rs.dataset.sure){rs.dataset.sure=1;rs.textContent='Tap again to replace all current data';return}
+   data={country:String(d.country||''),cur:String(d.cur??'$'),states:st};ui.open.clear();save();head();render();
+  }catch(e){m2.className='msg err';m2.textContent='That is not a valid backup.'}};
+ root.append(el('section',{className:'box'},el('h2',{textContent:'Backup'}),el('small',{textContent:'Copy this text to keep your data safe or to move it to another device.'}),out,el('div',{},cp),m1,inp,el('div',{},rs),m2));
+ return root;
+}
+
+function head(){$('title').textContent=data.country||'My country';document.title=(data.country||'Country Ledger')}
+function go(v){view=v;ui.note=v==='add'?ui.note:'';render();scrollTo(0,0)}
+function render(){
+ head();
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===view?'page':'false'));
+ $('regs').replaceChildren(...regionList().map(r=>el('option',{value:r.name})));
+ const v=$('view');v.replaceChildren(!loaded?el('small',{textContent:'Loading your saved data…'}):({overview,add:addView,ranks:ranksView,settings:settingsView}[view])());
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.v));
+
+function local(){try{localStorage.setItem('ledger2',JSON.stringify(data));$('status').textContent='Saved on this device.'}catch(e){$('status').textContent='This browser cannot save. Use Settings to copy a backup.'}}
+function save(){if(!loaded)return;if(!ref)return local();dirty=true;$('status').textContent='Saving…';clearTimeout(timer);timer=setTimeout(flush,500)}
+async function flush(){if(writing||!dirty)return;writing=true;dirty=false;
+ try{await ref.set(JSON.parse(JSON.stringify(data)));if(!dirty)$('status').textContent='Saved.'}
+ catch(e){$('status').textContent='Could not save. Check your internet, then change a value to try again.'}
+ writing=false;if(dirty)flush()}
+function clean(d){const st=Array.isArray(d.states)?d.states:[];return{country:String(d.country||''),cur:d.cur===undefined?'$':String(d.cur),states:st.map(s=>({n:String(s.n),r:String(s.r||'Unassigned'),g:Number(s.g)||0,p:Number(s.p)||0}))}}
+(async()=>{
+ render();
+ try{
+  let db=null,user=null,id=null;
+  if(!PWA&&window.claude){db=await claude.use('db');user=await claude.use('user');id=user&&await user.id()}
+  if(db&&id){ref=db.doc('data/users/'+id+'/country/main');const snap=await ref.get();if(snap.exists)data=clean(snap.data())}
+  else{try{const raw=localStorage.getItem('ledger2')||localStorage.getItem('ledger');if(raw)data=clean(JSON.parse(raw))}catch(e){}}
+  loaded=true;render();$('status').textContent=ref?'Changes save automatically to your account.':'Changes save on this device.';
+ }catch(e){loaded=true;render();$('status').textContent='Could not load your saved data. Close the page and open it again.'}
+ if(PWA&&'serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+</body></html>
