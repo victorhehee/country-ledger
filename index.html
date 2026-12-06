@@ -40,6 +40,8 @@ nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:var(--card);bord
 nav button{border:0;background:transparent;padding:10px 2px;font-size:.85rem;color:var(--mute)}
 nav button[aria-current="page"]{color:var(--accent);font-weight:700;background:var(--soft)}
 #status{font-size:.8rem}
+button.link{border:0;background:transparent;padding:0;text-align:left;font-size:1.1rem;font-weight:700;color:var(--fg);text-decoration:underline dotted var(--accent);text-underline-offset:4px;overflow-wrap:anywhere}
+.desc{white-space:pre-wrap;overflow-wrap:anywhere;border-left:3px solid var(--accent);padding-left:10px}
 </style>
 <main>
  <header><h1 id="title"></h1><small id="status" role="status">Loading…</small></header>
@@ -61,7 +63,7 @@ function short(n){for(const[v,w]of[[1e12,'trillion'],[1e9,'billion'],[1e6,'milli
 const full=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
 let data={country:'',cur:'$',states:[]},ref=null,loaded=false,timer,writing=false,dirty=false;
 let view='overview';
-const ui={open:new Set(),edit:null,rename:null,level:'states',metric:'g',note:'',addRegion:''};
+const ui={desc:new Set(),dedit:null,open:new Set(),edit:null,rename:null,level:'states',metric:'g',note:'',addRegion:''};
 const NAMES={g:'GDP',c:'GDP per capita',p:'Population'};
 const pre=()=>data.cur?data.cur+' ':'';
 const money=n=>pre()+short(n);
@@ -106,12 +108,30 @@ function overview(){
    for(const s of r.states){
     if(ui.edit===s){box.append(editor(s));continue}
     const e=el('button',{textContent:'Edit'});e.onclick=()=>{ui.edit=s;ui.note='';render()};
-    box.append(el('div',{className:'sub'},el('div',{className:'head'},el('h3',{textContent:s.n}),e),metrics(s),rankLine(sr,s,data.states.length,'State rank')));
+    const nm=el('button',{className:'link',textContent:s.n,type:'button'});const shown=ui.desc.has(s);nm.setAttribute('aria-expanded',String(shown));
+    nm.onclick=()=>{shown?(ui.desc.delete(s),ui.dedit===s&&(ui.dedit=null)):ui.desc.add(s);render()};
+    const card=el('div',{className:'sub'},el('div',{className:'head'},nm,e),metrics(s),rankLine(sr,s,data.states.length,'State rank'));
+    if(!shown&&s.d)card.append(el('small',{textContent:'Has a description. Tap the name to read it.'}));
+    if(shown)card.append(descBox(s));
+    box.append(card);
    }
   }
   root.append(box);
  }
  return root;
+}
+function descBox(s){
+ const w=el('div',{className:'stack'});
+ if(ui.dedit===s){
+  const t=el('textarea',{id:'dt',value:s.d||'',placeholder:'Write about '+s.n+': capital, culture, industries, history…'});
+  const ok=el('button',{className:'go',textContent:'Save description'});ok.onclick=()=>{s.d=t.value.trim();ui.dedit=null;save();render()};
+  const no=el('button',{textContent:'Cancel'});no.onclick=()=>{ui.dedit=null;render()};
+  w.append(el('label',{},'Description of '+s.n,t),el('div',{className:'btns'},ok,no));
+ }else{
+  const b=el('button',{textContent:s.d?'Edit description':'Add description'});b.onclick=()=>{ui.dedit=s;render()};
+  w.append(s.d?el('div',{className:'desc',textContent:s.d}):el('small',{textContent:'No description yet.'}),el('div',{},b));
+ }
+ return w;
 }
 function editor(s){
  const n=field('en','State name',s.n),r=field('er','Region',s.r,{list:'regs'}),g=field('eg','GDP',full(s.g)),p=field('ep','Population',full(s.p));
@@ -140,7 +160,7 @@ function addView(){
  f.addEventListener('submit',e=>{e.preventDefault();
   const nm=n.querySelector('input').value.trim(),rg=canon(r.querySelector('input').value),gv=parse(g.querySelector('input').value),pv=parse(p.querySelector('input').value);
   if(!nm||!rg||gv===null||pv===null||pv<=0){ui.note='Enter a state name, a region, a GDP number and a population above zero.';msg.className='msg err';msg.textContent=ui.note;return}
-  data.states.push({n:nm,r:rg,g:gv,p:pv});ui.addRegion=rg;ui.note='Added '+nm+' to '+rg+'. You can add another.';ui.open.add(rg);save();render()});
+  data.states.push({n:nm,r:rg,g:gv,p:pv,d:''});ui.addRegion=rg;ui.note='Added '+nm+' to '+rg+'. You can add another.';ui.open.add(rg);save();render()});
  return f;
 }
 
@@ -172,7 +192,7 @@ function settingsView(){
  const inp=el('textarea',{id:'in',placeholder:'Paste a backup here'});const m2=el('p',{className:'msg'});
  const rs=el('button',{className:'del',textContent:'Replace my data with this backup'});
  rs.onclick=()=>{try{const d=JSON.parse(inp.value);if(!Array.isArray(d.states))throw 0;
-   const st=d.states.map(s=>({n:String(s.n),r:String(s.r||'Unassigned'),g:Number(s.g),p:Number(s.p)}));
+   const st=d.states.map(s=>({n:String(s.n),r:String(s.r||'Unassigned'),g:Number(s.g),p:Number(s.p),d:String(s.d||'')}));
    if(st.some(s=>!isFinite(s.g)||!isFinite(s.p)))throw 0;
    if(!rs.dataset.sure){rs.dataset.sure=1;rs.textContent='Tap again to replace all current data';return}
    data={country:String(d.country||''),cur:String(d.cur??'$'),states:st};ui.open.clear();save();head();render();
@@ -197,7 +217,7 @@ async function flush(){if(writing||!dirty)return;writing=true;dirty=false;
  try{await ref.set(JSON.parse(JSON.stringify(data)));if(!dirty)$('status').textContent='Saved.'}
  catch(e){$('status').textContent='Could not save. Check your internet, then change a value to try again.'}
  writing=false;if(dirty)flush()}
-function clean(d){const st=Array.isArray(d.states)?d.states:[];return{country:String(d.country||''),cur:d.cur===undefined?'$':String(d.cur),states:st.map(s=>({n:String(s.n),r:String(s.r||'Unassigned'),g:Number(s.g)||0,p:Number(s.p)||0}))}}
+function clean(d){const st=Array.isArray(d.states)?d.states:[];return{country:String(d.country||''),cur:d.cur===undefined?'$':String(d.cur),states:st.map(s=>({n:String(s.n),r:String(s.r||'Unassigned'),g:Number(s.g)||0,p:Number(s.p)||0,d:String(s.d||'')}))}}
 (async()=>{
  render();
  try{
